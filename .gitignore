@@ -46,8 +46,14 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# env files (nunca commitar .env com dados reais)
+.env
+backend/.env
+frontend/.env.local
+# Manter os exemplos
+!.env.example
+!backend/.env.example
+!frontend/.env.example
 
 # vercel
 .vercel

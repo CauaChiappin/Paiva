@@ -27,9 +27,12 @@ const app = express();
 // Permite que o Express leia o corpo das requisições em JSON
 app.use(express.json());
 
-// TODO (opcional): adicionar cors se o frontend rodar em outra porta
-// const cors = require('cors');
-// app.use(cors());
+// CORS — permite que o frontend (Next.js) acesse o backend
+const cors = require('cors');
+app.use(cors({
+  origin: process.env.FRONTEND_URL || 'http://localhost:3000',
+  credentials: true,
+}));
 
 // ---- Registro das rotas ----
 // Cada prefixo aponta para um arquivo de rotas separado
