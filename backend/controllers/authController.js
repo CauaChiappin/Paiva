@@ -17,7 +17,6 @@ const db = require('../config/database');
 
 // POST /auth/registro - cria um novo usuário
 const registro = async (req, res) => {
-  // TODO
 
 
   const { nome, email, senha, nivel_acesso = 'cliente' } = req.body;
