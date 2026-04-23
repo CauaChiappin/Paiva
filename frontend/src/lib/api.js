@@ -37,8 +37,8 @@ async function request(path, options = {}) {
 export const auth = {
   login: (email, senha) =>
     request('/auth/login', { method: 'POST', body: JSON.stringify({ email, senha }) }),
-  registro: (nome, email, senha, nivel_acesso = 'cliente') =>
-    request('/auth/registro', { method: 'POST', body: JSON.stringify({ nome, email, senha, nivel_acesso }) }),
+  registro: (dados) =>
+    request('/auth/registro', { method: 'POST', body: JSON.stringify(dados) }),
 };
 
 // ---- EQUIPAMENTOS ----

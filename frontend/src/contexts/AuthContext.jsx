@@ -1,49 +1,106 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { createContext, useContext, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { auth as authApi } from '@/lib/api';
 
 const AuthContext = createContext(null);
+const AUTH_EVENT = 'techrent-auth-change';
+let usuarioCacheBruto = null;
+let usuarioCacheParseado = null;
+
+function lerUsuarioArmazenado() {
+  if (typeof window === 'undefined') return null;
+
+  const salvo = localStorage.getItem('techrent_usuario');
+  if (!salvo) return null;
+
+  if (salvo === usuarioCacheBruto) {
+    return usuarioCacheParseado;
+  }
+
+  try {
+    usuarioCacheBruto = salvo;
+    usuarioCacheParseado = JSON.parse(salvo);
+    return usuarioCacheParseado;
+  } catch {
+    localStorage.removeItem('techrent_usuario');
+    localStorage.removeItem('techrent_token');
+    usuarioCacheBruto = null;
+    usuarioCacheParseado = null;
+    return null;
+  }
+}
+
+function atualizarUsuarioArmazenado(usuario) {
+  if (typeof window === 'undefined') return;
+
+  if (!usuario) {
+    localStorage.removeItem('techrent_usuario');
+    localStorage.removeItem('techrent_token');
+    usuarioCacheBruto = null;
+    usuarioCacheParseado = null;
+    return;
+  }
+
+  const serializado = JSON.stringify(usuario);
+  localStorage.setItem('techrent_usuario', serializado);
+  usuarioCacheBruto = serializado;
+  usuarioCacheParseado = usuario;
+}
+
+function emitirMudancaAuth() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_EVENT));
+  }
+}
+
+function subscribe(callback) {
+  if (typeof window === 'undefined') {
+    return () => {};
+  }
+
+  const handleStorage = () => callback();
+
+  window.addEventListener('storage', handleStorage);
+  window.addEventListener(AUTH_EVENT, handleStorage);
+
+  return () => {
+    window.removeEventListener('storage', handleStorage);
+    window.removeEventListener(AUTH_EVENT, handleStorage);
+  };
+}
 
 export function AuthProvider({ children }) {
-  const [usuario, setUsuario] = useState(null);
-  const [carregando, setCarregando] = useState(true);
+  const usuario = useSyncExternalStore(subscribe, lerUsuarioArmazenado, () => null);
   const router = useRouter();
-
-  // Carrega o usuário salvo no localStorage ao iniciar
-  useEffect(() => {
-    const salvo = localStorage.getItem('techrent_usuario');
-    if (salvo) {
-      try {
-        setUsuario(JSON.parse(salvo));
-      } catch {
-        localStorage.removeItem('techrent_usuario');
-        localStorage.removeItem('techrent_token');
-      }
-    }
-    setCarregando(false);
-  }, []);
 
   const login = useCallback(async (email, senha) => {
     const data = await authApi.login(email, senha);
-    // Decodifica o payload do JWT para obter dados do usuário
     const payload = JSON.parse(atob(data.token.split('.')[1]));
+
     localStorage.setItem('techrent_token', data.token);
-    localStorage.setItem('techrent_usuario', JSON.stringify(payload));
-    setUsuario(payload);
+    atualizarUsuarioArmazenado(payload);
+    emitirMudancaAuth();
+
     return payload;
   }, []);
 
   const logout = useCallback(() => {
-    localStorage.removeItem('techrent_token');
-    localStorage.removeItem('techrent_usuario');
-    setUsuario(null);
+    atualizarUsuarioArmazenado(null);
+    emitirMudancaAuth();
     router.push('/login');
   }, [router]);
 
+  const value = useMemo(() => ({
+    usuario,
+    carregando: false,
+    login,
+    logout,
+  }), [usuario, login, logout]);
+
   return (
-    <AuthContext.Provider value={{ usuario, carregando, login, logout }}>
+    <AuthContext.Provider value={value}>
       {children}
     </AuthContext.Provider>
   );

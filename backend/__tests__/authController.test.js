@@ -2,20 +2,17 @@ const request = require('supertest');
 const express = require('express');
 const authRoutes = require('../routes/authRoutes');
 
-// Mock do db
 jest.mock('../config/database', () => ({
-  execute: jest.fn()
+  execute: jest.fn(),
 }));
 
-// Mock do bcrypt
 jest.mock('bcryptjs', () => ({
   hash: jest.fn().mockResolvedValue('$2a$10$mockhash'),
-  compare: jest.fn().mockResolvedValue(true)
+  compare: jest.fn().mockResolvedValue(true),
 }));
 
-// Mock do jwt
 jest.mock('jsonwebtoken', () => ({
-  sign: jest.fn().mockReturnValue('mocktoken')
+  sign: jest.fn().mockReturnValue('mocktoken'),
 }));
 
 const db = require('../config/database');
@@ -27,24 +24,61 @@ app.use('/auth', authRoutes);
 describe('Auth Controller', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env.JWT_SECRET = 'test-secret';
+    process.env.ADMIN_SIGNUP_CODE = 'admin-secret';
+    process.env.TECNICO_SIGNUP_CODE = 'tech-secret';
   });
 
   describe('POST /auth/registro', () => {
-    it('should register a user successfully', async () => {
+    it('should register a cliente successfully without invite code', async () => {
       db.execute
-        .mockResolvedValueOnce([[]]) // Check existing email
-        .mockResolvedValueOnce([{ insertId: 1 }]); // Insert user
+        .mockResolvedValueOnce([[]])
+        .mockResolvedValueOnce([{ insertId: 1 }]);
 
       const response = await request(app)
         .post('/auth/registro')
         .send({
-          nome: 'Test User',
-          email: 'test@example.com',
-          senha: 'password123'
+          nome: 'Cliente',
+          email: 'cliente@example.com',
+          senha: 'password123',
+          nivel_acesso: 'cliente',
         });
 
       expect(response.status).toBe(201);
-      expect(response.body).toHaveProperty('usuario');
+      expect(response.body.usuario.nivel_acesso).toBe('cliente');
+    });
+
+    it('should block tecnico registration without valid invite code', async () => {
+      const response = await request(app)
+        .post('/auth/registro')
+        .send({
+          nome: 'Tecnico',
+          email: 'tecnico@example.com',
+          senha: 'password123',
+          nivel_acesso: 'tecnico',
+        });
+
+      expect(response.status).toBe(403);
+      expect(db.execute).not.toHaveBeenCalled();
+    });
+
+    it('should register admin with a valid invite code', async () => {
+      db.execute
+        .mockResolvedValueOnce([[]])
+        .mockResolvedValueOnce([{ insertId: 7 }]);
+
+      const response = await request(app)
+        .post('/auth/registro')
+        .send({
+          nome: 'Admin',
+          email: 'admin@example.com',
+          senha: 'password123',
+          nivel_acesso: 'admin',
+          codigo_convite: 'admin-secret',
+        });
+
+      expect(response.status).toBe(201);
+      expect(response.body.usuario.nivel_acesso).toBe('admin');
     });
 
     it('should return error if email already exists', async () => {
@@ -55,7 +89,7 @@ describe('Auth Controller', () => {
         .send({
           nome: 'Test User',
           email: 'existing@example.com',
-          senha: 'password123'
+          senha: 'password123',
         });
 
       expect(response.status).toBe(409);
@@ -68,8 +102,8 @@ describe('Auth Controller', () => {
         id: 1,
         nome: 'Test User',
         email: 'test@example.com',
-        senha: '$2a$10$hash', // hashed password
-        nivel_acesso: 'cliente'
+        senha: '$2a$10$hash',
+        nivel_acesso: 'cliente',
       };
 
       db.execute.mockResolvedValueOnce([[mockUser]]);
@@ -78,7 +112,7 @@ describe('Auth Controller', () => {
         .post('/auth/login')
         .send({
           email: 'test@example.com',
-          senha: 'password123'
+          senha: 'password123',
         });
 
       expect(response.status).toBe(200);

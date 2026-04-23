@@ -1,11 +1,10 @@
 // =============================================
-// CONTROLLER DE HISTÓRICO DE MANUTENÇÃO
+// CONTROLLER DE HISTORICO DE MANUTENCAO
 // =============================================
-// TODO (alunos): implementar cada função abaixo.
 
 const db = require('../config/database');
 
-// GET /manutencao - lista todos os registros de manutenção (admin/técnico)
+// GET /manutencao - lista todos os registros de manutencao (admin/tecnico)
 const listar = async (req, res) => {
   try {
     const [registros] = await db.execute(`
@@ -21,74 +20,66 @@ const listar = async (req, res) => {
       ORDER BY h.registrado_em DESC
     `);
 
-    res.json(registros);
+    return res.json(registros);
   } catch (err) {
-    console.error('Erro ao listar manutenções:', err);
-    res.status(500).json({ mensagem: 'Erro ao listar manutenções.' });
+    console.error('Erro ao listar manutencoes:', err);
+    return res.status(500).json({ mensagem: 'Erro ao listar manutencoes.' });
   }
 };
 
-// POST /manutencao - registra um reparo em um equipamento (técnico)
-// Body esperado: { chamado_id, equipamento_id, descricao }
-// Após registrar, atualizar chamados.status para 'resolvido'
-// e equipamentos.status para 'operacional'
+// POST /manutencao - registra um reparo em um equipamento (tecnico)
 const registrar = async (req, res) => {
   const { chamado_id, equipamento_id, descricao } = req.body;
-  const tecnicoId = req.usuario.id; // Técnico logado
+  const tecnicoId = req.usuario.id;
 
-  // Validações
   if (!chamado_id || !equipamento_id || !descricao) {
-    return res.status(400).json({ 
-      mensagem: 'chamado_id, equipamento_id e descricao são obrigatórios.' 
+    return res.status(400).json({
+      mensagem: 'chamado_id, equipamento_id e descricao sao obrigatorios.',
     });
   }
 
   try {
-    // Verifica se chamado existe e está em_atendimento
-    const [chamado] = await db.execute('SELECT status FROM chamados WHERE id = ?', [chamado_id]);
+    const [chamado] = await db.execute(
+      'SELECT status, equipamento_id, tecnico_id FROM chamados WHERE id = ?',
+      [chamado_id]
+    );
     if (chamado.length === 0) {
-      return res.status(404).json({ mensagem: 'Chamado não encontrado.' });
+      return res.status(404).json({ mensagem: 'Chamado nao encontrado.' });
     }
     if (chamado[0].status !== 'em_atendimento') {
-      return res.status(400).json({ mensagem: 'Chamado deve estar em atendimento para registrar manutenção.' });
+      return res.status(400).json({ mensagem: 'Chamado deve estar em atendimento para registrar manutencao.' });
+    }
+    if (Number(chamado[0].equipamento_id) !== Number(equipamento_id)) {
+      return res.status(400).json({ mensagem: 'equipamento_id nao corresponde ao chamado informado.' });
+    }
+    if (chamado[0].tecnico_id && Number(chamado[0].tecnico_id) !== Number(tecnicoId)) {
+      return res.status(403).json({ mensagem: 'Somente o tecnico responsavel pode registrar esta manutencao.' });
     }
 
-    // Verifica se equipamento existe
     const [equip] = await db.execute('SELECT * FROM equipamentos WHERE id = ?', [equipamento_id]);
     if (equip.length === 0) {
-      return res.status(404).json({ mensagem: 'Equipamento não encontrado.' });
+      return res.status(404).json({ mensagem: 'Equipamento nao encontrado.' });
     }
 
-    // Insere registro de manutenção
     const [resultado] = await db.execute(
-      `INSERT INTO historico_manutencao (chamado_id, equipamento_id, tecnico_id, descricao) 
-       VALUES (?, ?, ?, ?)`,
+      'INSERT INTO historico_manutencao (chamado_id, equipamento_id, tecnico_id, descricao) VALUES (?, ?, ?, ?)',
       [chamado_id, equipamento_id, tecnicoId, descricao]
     );
 
-    // Atualiza status do chamado para 'resolvido'
-    await db.execute(
-      'UPDATE chamados SET status = ? WHERE id = ?',
-      ['resolvido', chamado_id]
-    );
+    await db.execute('UPDATE chamados SET status = ? WHERE id = ?', ['resolvido', chamado_id]);
+    await db.execute('UPDATE equipamentos SET status = ? WHERE id = ?', ['operacional', equipamento_id]);
 
-    // Atualiza status do equipamento para 'operacional'
-    await db.execute(
-      'UPDATE equipamentos SET status = ? WHERE id = ?',
-      ['operacional', equipamento_id]
-    );
-
-    res.status(201).json({
+    return res.status(201).json({
       id: resultado.insertId,
       chamado_id,
       equipamento_id,
       tecnico_id: tecnicoId,
       descricao,
-      mensagem: 'Manutenção registrada com sucesso.'
+      mensagem: 'Manutencao registrada com sucesso.',
     });
   } catch (err) {
-    console.error('Erro ao registrar manutenção:', err);
-    res.status(500).json({ mensagem: 'Erro ao registrar manutenção.' });
+    console.error('Erro ao registrar manutencao:', err);
+    return res.status(500).json({ mensagem: 'Erro ao registrar manutencao.' });
   }
 };
 

@@ -1,156 +1,118 @@
-## TechRent - MVP de Chamados / Manutencao (TI)
+# TechRent
 
-Este MVP tem foco em centralizar o relato de problemas de TI, permitir que administradores gerenciem o fluxo e que tecnicos resolvam os chamados, com base no modelo de banco de dados presente em `bd/`.
+Sistema de chamados de TI com frontend em Next.js, backend em Express e banco MySQL.
 
-> Observacao: o seu banco atual foi modelado com as tabelas e views abaixo; para o MVP de TI, alguns nomes foram mapeados conceitualmente (por exemplo, `alugueis` funciona como “chamados”).
+## Estrutura
 
-## Stack (pretendida)
+- `frontend/`: interface web com App Router, Tailwind e shadcn/ui
+- `backend/`: API REST com JWT e regras de acesso por perfil
+- `bd/`: schema SQL e views usadas pelo sistema
 
-- Frontend: Next.js (App Router) + Tailwind CSS + shadcn/ui (Radix UI, Lucide, Sonner Toast)
-- Backend: Node.js + Express + JWT
-- Banco: MySQL
+## Modelo atual do banco
 
-## Modelo de Dados (MySQL)
+O projeto usa o schema real definido em `bd/schema.sql`:
 
-### Database
+- `usuarios`
+  - campos principais: `id`, `nome`, `email`, `senha`, `nivel_acesso`
+  - perfis: `cliente`, `tecnico`, `admin`
+- `equipamentos`
+  - campos principais: `id`, `nome`, `categoria`, `patrimonio`, `status`, `descricao`
+  - status: `operacional`, `em_manutencao`, `desativado`
+- `chamados`
+  - campos principais: `id`, `titulo`, `descricao`, `cliente_id`, `equipamento_id`, `tecnico_id`, `prioridade`, `status`
+  - fluxo: `aberto -> em_atendimento -> resolvido` ou `cancelado`
+- `historico_manutencao`
+  - registra o reparo executado para um chamado e equipamento
 
-- Nome: `techrent_db`
-- Scripts:
-  - `bd/schema.sql` (cria o banco e as tabelas)
-  - `bd/views.sql` (cria as views)
+As views em `bd/views.sql` alimentam o dashboard e o painel tecnico:
 
-### Tabelas
+- `view_equipamentos_operacionais`
+- `view_painel_tecnico`
+- `view_resumo_chamados`
+- `view_resumo_equipamentos`
 
-`usuarios` (perfis do sistema)
+## Variaveis de ambiente
 
-- `id` (PK, AUTO_INCREMENT)
-- `nome` (varchar(100), NOT NULL)
-- `email` (varchar(100), UNIQUE, NOT NULL)
-- `senha` (varchar(255), NOT NULL) -> armazena o hash para JWT/login
-- `nivel_acesso` (ENUM: `cliente`, `admin`, `tecnico`)
-- `criado_em` (TIMESTAMP, default CURRENT_TIMESTAMP)
+Copie `backend/.env.example` para `backend/.env` e preencha:
 
-`equipamentos` (maquinas/equipamentos dos laboratorios)
+- `DB_HOST`
+- `DB_PORT`
+- `DB_USER`
+- `DB_PASSWORD`
+- `DB_NAME`
+- `JWT_SECRET`
+- `JWT_EXPIRES_IN`
+- `ADMIN_SIGNUP_CODE`
+- `TECNICO_SIGNUP_CODE`
+- `PORT`
+- `FRONTEND_URL`
 
-- `id` (PK, AUTO_INCREMENT)
-- `nome` (varchar(100), NOT NULL)
-- `categoria` (varchar(50), ex: Laptop, Projetor, Tablet)
-- `preco_diaria` (decimal(10,2), NOT NULL) -> no contexto de TI, pode ser usado como “custo/impacto” para metricao
-- `status` (ENUM: `disponivel`, `alugado`, `manutencao`) -> estado operacional
-- `descricao` (TEXT)
+## Cadastro e seguranca
 
-`alugueis` (NO MVP: chamados/reservas de atendimento)
+- `cliente` pode criar conta publicamente sem codigo extra
+- `tecnico` so pode criar conta com `codigo_convite` igual a `TECNICO_SIGNUP_CODE`
+- `admin` so pode criar conta com `codigo_convite` igual a `ADMIN_SIGNUP_CODE`
 
-- `id` (PK, AUTO_INCREMENT)
-- `usuario_id` (FK -> `usuarios.id`) -> quem abriu o chamado (cliente)
-- `equipamento_id` (FK -> `equipamentos.id`) -> qual equipamento sera atendido
-- `data_inicio` (DATE, NOT NULL) -> data de abertura
-- `data_fim` (DATE, NOT NULL) -> data prevista/limite
-- `valor_total` (decimal(10,2), NOT NULL) -> no contexto de TI, pode ser usado como custo estimado
-- `status_reserva` (ENUM: `pendente`, `ativo`, `finalizado`, `cancelado`) -> estado do chamado
-- Relacoes:
-  - ON DELETE CASCADE para `usuarios` e `equipamentos`
+Rota de cadastro:
 
-`historico_manutencao` (NO MVP: registro do que o tecnico fez)
-
-- `id` (PK, AUTO_INCREMENT)
-- `equipamento_id` (FK -> `equipamentos.id`)
-- `tecnico_id` (FK -> `usuarios.id`) -> tecnico que registrou o reparo
-- `descricao_reparo` (TEXT)
-- `data_manutencao` (DATETIME, default CURRENT_TIMESTAMP)
-
-### Views
-
-`view_equipamentos_disponiveis`
-
-- Lista equipamentos com `equipamentos.status = 'disponivel'`
-
-`view_painel_tecnico`
-
-- Retorna chamados em `pendente` ou `ativo` (via `alugueis.status_reserva`)
-- Inclui `aluguel_id`, `cliente`, `equipamento`, `data_inicio` e `status_reserva`
-- Observacao: a view nao traz `tecnico_id` diretamente; a associacao do tecnico com a resolucao ocorre via `historico_manutencao`.
-
-`view_resumo_admin`
-
-- Agrupa por `equipamentos.status`
-- Colunas:
-  - `status`
-  - `total_itens` (COUNT)
-  - `potencial_receita_diaria` (SUM de `preco_diaria`)
-- Observacao: por enquanto essa metricacao e feita sobre `preco_diaria`. Para TI, voce pode adaptar o significado (por exemplo custo/impacto do equipamento).
-
-## Fluxos do MVP (mapeados ao banco)
-
-### 1) Usuario relata um problema
-
-Como o banco atual nao possui uma tabela chamada “chamados” explicitamente, o fluxo usa `alugueis`:
-
-- Criar um usuario com `nivel_acesso = 'cliente'`
-- Selecionar o equipamento (em geral com status `disponivel`, usando `view_equipamentos_disponiveis`)
-- Inserir um registro em `alugueis` com:
-  - `usuario_id` = id do usuario logado
-  - `equipamento_id` = maquina afetada
-  - `data_inicio` e `data_fim`
-  - `valor_total` = estimativa (opcional no contexto TI)
-  - `status_reserva = 'pendente'`
-- Opcional (para refletir estado operacional):
-  - atualizar `equipamentos.status` para `alugado` ou `manutencao` (a regra pode ser definida pela sua logica de backend)
-
-### 2) Administrador gerencia a equipe
-
-O banco ja diferencia `admin` e `tecnico` em `usuarios.nivel_acesso`.
-
-Para o admin:
-- Utilizar `view_resumo_admin` para metricao do parque de equipamentos por status
-- Gerenciar acesso:
-  - controle de quem e `admin` ou `tecnico` e feito no proprio `usuarios.nivel_acesso`
-
-### 3) Tecnico resolve o chamado
-
-No MVP, o tecnico:
-
-- Visualiza chamados em execucao/abertos via `view_painel_tecnico` (status `pendente` ou `ativo`)
-- Quando inicia o atendimento:
-  - atualizar `alugueis.status_reserva` para `ativo` (regra do backend)
-- Quando resolve:
-  - inserir um registro em `historico_manutencao` com `equipamento_id`, `tecnico_id` e `descricao_reparo`
-  - atualizar `alugueis.status_reserva` para `finalizado`
-  - atualizar `equipamentos.status` para `disponivel` (ou outro estado definido)
-
-## Setup do banco (local)
-
-1. Criar a estrutura:
-   - execute `bd/schema.sql`
-2. Criar as views:
-   - execute `bd/views.sql`
-
-Exemplo (ordem sugerida):
-
-```sql
--- 1) Tabelas
-SOURCE bd/schema.sql;
-
--- 2) Views
-SOURCE bd/views.sql;
+```json
+POST /auth/registro
+{
+  "nome": "Maria",
+  "email": "maria@example.com",
+  "senha": "senha123",
+  "nivel_acesso": "cliente",
+  "codigo_convite": "opcional"
+}
 ```
 
-## Observacoes e lacunas do modelo atual
+## Setup local
 
-1. Nao existe `tecnico_id` direto na tabela `alugueis`.
-   - Se voce quiser “atribuicao” de tecnico ao chamado (para garantir que cada chamado pertence a um tecnico especifico), a modelagem atual precisa ser estendida (por exemplo, adicionar `tecnico_id` em `alugueis`).
-2. O modelo foi criado com terminologia de aluguel (tabela `alugueis`) e metrica em `preco_diaria`.
-   - No MVP de TI, isso funciona como adaptacao conceitual, mas pode exigir ajustes futuros de nomes/regras.
+1. Banco:
+   - execute `bd/schema.sql`
+   - execute `bd/views.sql`
+2. Backend:
+   - `cd backend`
+   - `npm install`
+   - `npm run dev`
+3. Frontend:
+   - `cd frontend`
+   - `npm install`
+   - `npm run dev`
 
-## Proximo passo (backend/contrato)
+## Contratos principais da API
 
-Como o `backend/` esta vazio neste workspace, o README acima descreve o “contrato” esperado do MVP em cima do banco.
+- `POST /auth/login`
+- `POST /auth/registro`
+- `GET /equipamentos`
+- `POST /equipamentos`
+- `GET /chamados`
+- `GET /chamados/:id`
+- `POST /chamados`
+- `PUT /chamados/:id/status`
+- `GET /manutencao`
+- `POST /manutencao`
+- `GET /dashboard/admin`
+- `GET /dashboard/tecnico`
 
-Ao implementar o Express + JWT, a recomendacao e:
-- Endpoints para:
-  - autenticar usuarios (JWT)
-  - listar/alterar `equipamentos`
-  - criar/atualizar “chamados” em `alugueis`
-  - registrar reparos em `historico_manutencao`
-  - dashboards usando as views `view_painel_tecnico` e `view_resumo_admin`
-- Regras de autorizacao por `usuarios.nivel_acesso`
+As respostas de chamados expostas ao frontend incluem:
+
+- `id`
+- `titulo`
+- `descricao`
+- `prioridade`
+- `status`
+- `aberto_em`
+- `atualizado_em`
+- `cliente_id`
+- `equipamento_id`
+- `cliente_nome`
+- `equipamento_nome`
+- `patrimonio`
+- `tecnico_nome`
+
+## Validacao recomendada
+
+- backend: `npm test`
+- frontend: `npm run lint`
+- frontend: `npm run build`
